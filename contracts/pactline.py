@@ -29,6 +29,8 @@ class Agreement:
     clause_count: u32
     signature_count: u32
     created_at: u64
+    party_a_signed: bool
+    party_b_signed: bool
 
 @allow_storage
 @dataclass
@@ -119,10 +121,16 @@ class Pactline(gl.Contract):
     def _now(self)->u64: return u64(int(datetime.now(timezone.utc).timestamp()))
     def _text(self,v:str,n:str,lo:int,hi:int):
         if len(v.strip())<lo or len(v.strip())>hi: raise gl.vm.UserError(f"{ERR} {n} must be {lo}-{hi} characters")
+    def _require_party_owner(self,party_id:str):
+        if self.parties[party_id].owner!=gl.message.sender_address: raise gl.vm.UserError(f"{ERR} Not authorized for this party")
+    def _require_agreement_owner(self,agreement_id:str):
+        a=self.agreements[agreement_id]
+        if self.parties[a.party_a].owner!=gl.message.sender_address and self.parties[a.party_b].owner!=gl.message.sender_address:
+            raise gl.vm.UserError(f"{ERR} Not authorized for this agreement")
     def _party(self,id:str,owner:Address,name:str,role:str,jurisdiction:str,reputation:int):
         self.party_ids.append(id); self.parties[id]=Party(id,owner,name,role,jurisdiction,u32(reputation))
     def _agreement(self,id:str,title:str,summary:str,a:str,b:str,status:str):
-        self.agreement_ids.append(id); self.agreements[id]=Agreement(id,title,summary,a,b,status,u32(0),u32(0),self._now())
+        self.agreement_ids.append(id); self.agreements[id]=Agreement(id,title,summary,a,b,status,u32(0),u32(0),self._now(),False,False)
     def _clause(self,id:str,agreement_id:str,heading:str,text:str,status:str):
         self.clause_ids.append(id); self.clauses[id]=Clause(id,agreement_id,heading,text,u32(1),status)
         a=self.agreements[agreement_id]; a.clause_count+=u32(1); self.agreements[agreement_id]=a
@@ -136,12 +144,15 @@ class Pactline(gl.Contract):
     def open_agreement(self,title:str,summary:str,party_a:str,party_b:str)->str:
         self._text(title,"Title",5,100); self._text(summary,"Summary",40,700)
         if party_a not in self.parties or party_b not in self.parties or party_a==party_b: raise gl.vm.UserError(f"{ERR} Invalid parties")
+        if self.parties[party_a].owner!=gl.message.sender_address: raise gl.vm.UserError(f"{ERR} Not authorized for party {party_a}")
+        if self.parties[party_b].owner!=gl.message.sender_address: raise gl.vm.UserError(f"{ERR} Not authorized for party {party_b}")
         id=f"AGR-{len(self.agreement_ids)+1:04d}"; self._agreement(id,title.strip(),summary.strip(),party_a,party_b,"DRAFT"); return id
 
     @gl.public.write
     def propose_clause(self,agreement_id:str,clause_id:str,proposed_text:str,rationale:str)->str:
         if agreement_id not in self.agreements or clause_id not in self.clauses: raise gl.vm.UserError(f"{ERR} Agreement or clause not found")
         if self.clauses[clause_id].agreement_id!=agreement_id: raise gl.vm.UserError(f"{ERR} Clause mismatch")
+        self._require_agreement_owner(agreement_id)
         self._text(proposed_text,"Proposed text",60,1800); self._text(rationale,"Rationale",30,900)
         id=f"PRO-{len(self.proposal_ids)+1:04d}"; self.proposal_ids.append(id)
         self.proposals[id]=Proposal(id,agreement_id,clause_id,gl.message.sender_address,proposed_text.strip(),rationale.strip(),"PENDING","",u32(0),"","", "",self._now()); return id
@@ -154,23 +165,29 @@ class Pactline(gl.Contract):
         if responsible_party not in self.parties: raise gl.vm.UserError(f"{ERR} Party not found")
         self._text(evidence_standard,"Evidence standard",30,700)
         if due_days<u32(1) or due_days>u32(365): raise gl.vm.UserError(f"{ERR} Due days must be 1-365")
-        c=self.clauses[p.clause_id]; a=self.agreements[p.agreement_id]
-        def assess()->dict:
-            r=gl.nondet.exec_prompt(f"""Act as a neutral contract drafting panel. Compare the canonical clause and proposed revision against the agreement purpose.
+        a=self.agreements[p.agreement_id]
+        self._require_agreement_owner(p.agreement_id)
+        c=self.clauses[p.clause_id]
+        prompt_text=f"""Act as a neutral contract drafting panel. Compare the canonical clause and proposed revision against the agreement purpose.
 AGREEMENT: {a.title}: {a.summary}
 CANONICAL: {c.canonical_text}
 PROPOSED: {p.proposed_text}
 RATIONALE: {p.rationale}
 Return JSON {{"verdict":"ACCEPT"|"COUNTER"|"REJECT","compatibility":0-100,"analysis":"under 500 chars","merged_text":"clear enforceable clause under 900 chars"}}.
-ACCEPT only when duties remain specific, balanced and testable. COUNTER when a safe precise merge is possible. REJECT when contradictory, vague, one-sided, or unverifiable.""",response_format="json")
+ACCEPT only when duties remain specific, balanced and testable. COUNTER when a safe precise merge is possible. REJECT when contradictory, vague, one-sided, or unverifiable."""
+        def assess()->dict:
+            r=gl.nondet.exec_prompt(prompt_text,response_format="json")
             if not isinstance(r,dict): raise gl.vm.UserError(f"{LLM} Invalid clause assessment")
             v=str(r.get("verdict","")).upper()
             if v not in ("ACCEPT","COUNTER","REJECT"): raise gl.vm.UserError(f"{LLM} Invalid verdict")
             return {"verdict":v,"compatibility":max(0,min(100,int(r.get("compatibility",0)))),"analysis":str(r.get("analysis",""))[:500],"merged_text":str(r.get("merged_text",""))[:900]}
         def validate(x:gl.vm.Result)->bool:
             if not isinstance(x,gl.vm.Return): return False
-            r=x.calldata
-            return isinstance(r,dict) and r.get("verdict") in ("ACCEPT","COUNTER","REJECT") and 0<=int(r.get("compatibility",-1))<=100 and len(str(r.get("analysis","")))<=500 and len(str(r.get("merged_text","")))>=40
+            try:
+                own=assess()
+            except Exception:
+                return False
+            return own["verdict"]==x.calldata["verdict"]
         r=gl.vm.run_nondet_unsafe(assess,validate)
         p.verdict=r["verdict"]; p.compatibility=u32(r["compatibility"]); p.analysis=r["analysis"]; p.merged_text=r["merged_text"]; p.status="RESOLVED"
         if p.verdict!="REJECT":
@@ -184,6 +201,12 @@ ACCEPT only when duties remain specific, balanced and testable. COUNTER when a s
         if agreement_id not in self.agreements: raise gl.vm.UserError(f"{ERR} Agreement not found")
         a=self.agreements[agreement_id]
         if a.signature_count>=u32(2): raise gl.vm.UserError(f"{ERR} Agreement already signed")
+        sender=gl.message.sender_address
+        pa=self.parties[a.party_a]; pb=self.parties[a.party_b]
+        signed=False
+        if not a.party_a_signed and pa.owner==sender: a.party_a_signed=True; signed=True
+        elif not a.party_b_signed and pb.owner==sender: a.party_b_signed=True; signed=True
+        if not signed: raise gl.vm.UserError(f"{ERR} Not authorized to countersign")
         a.signature_count+=u32(1)
         if a.signature_count==u32(2): a.status="ACTIVE"
         self.agreements[agreement_id]=a
@@ -193,6 +216,7 @@ ACCEPT only when duties remain specific, balanced and testable. COUNTER when a s
         if obligation_id not in self.obligations: raise gl.vm.UserError(f"{ERR} Obligation not found")
         o=self.obligations[obligation_id]
         if o.status not in ("OPEN","REMEDY"): raise gl.vm.UserError(f"{ERR} Obligation cannot be attested")
+        self._require_agreement_owner(o.agreement_id)
         self._text(statement,"Statement",80,1800)
         if not evidence_url.startswith("https://"): raise gl.vm.UserError(f"{ERR} Evidence URL must use HTTPS")
         id=f"ATT-{len(self.attestation_ids)+1:04d}"; self.attestation_ids.append(id)
@@ -205,22 +229,39 @@ ACCEPT only when duties remain specific, balanced and testable. COUNTER when a s
         a=self.attestations[attestation_id]
         if a.status!="PENDING": raise gl.vm.UserError(f"{ERR} Attestation not pending")
         o=self.obligations[a.obligation_id]
-        def assess()->dict:
-            r=gl.nondet.exec_prompt(f"""Judge evidence of a contractual obligation.
+        if o.status not in ("OPEN","REMEDY"): raise gl.vm.UserError(f"{ERR} Obligation already finalized")
+        for aid in self.attestation_ids:
+            if aid!=a.id and self.attestations[aid].obligation_id==a.obligation_id and self.attestations[aid].status=="PENDING":
+                att=self.attestations[aid]; att.status="STALE"; self.attestations[aid]=att
+        def fetch_evidence()->bytes:
+            response=gl.nondet.web.get(a.evidence_url)
+            if response.status>=400: raise gl.vm.UserError(f"{ERR} Evidence URL returned HTTP {response.status}")
+            return response.body[:2000]
+        evidence=gl.eq_principle.strict_eq(fetch_evidence)
+        evidence_text=evidence.decode("utf-8")
+        prompt_text=f"""Judge evidence of a contractual obligation. You have access to the actual fetched content from the evidence URL.
 OBLIGATION: {o.description}
 EVIDENCE STANDARD: {o.evidence_standard}
 STATEMENT: {a.statement}
-PUBLIC EVIDENCE: {a.evidence_url}
-Use web access when available. Return JSON {{"verdict":"FULFILLED"|"REMEDY"|"BREACHED","confidence":0-100,"analysis":"under 600 chars"}}. Require reproducible evidence tied to the obligation.""",response_format="json")
+EVIDENCE URL: {a.evidence_url}
+FETCHED EVIDENCE CONTENT: {evidence_text}
+Return JSON {{"verdict":"FULFILLED"|"REMEDY"|"BREACHED","confidence":0-100,"analysis":"under 600 chars"}}.
+Require reproducible evidence tied to the obligation. Base your judgment on the actual fetched content."""
+        def assess()->dict:
+            r=gl.nondet.exec_prompt(prompt_text,response_format="json")
             if not isinstance(r,dict): raise gl.vm.UserError(f"{LLM} Invalid evidence review")
             v=str(r.get("verdict","")).upper()
             if v not in ("FULFILLED","REMEDY","BREACHED"): raise gl.vm.UserError(f"{LLM} Invalid verdict")
             return {"verdict":v,"confidence":max(0,min(100,int(r.get("confidence",0)))),"analysis":str(r.get("analysis",""))[:600]}
         def validate(x:gl.vm.Result)->bool:
             if not isinstance(x,gl.vm.Return): return False
-            r=x.calldata
-            return isinstance(r,dict) and r.get("verdict") in ("FULFILLED","REMEDY","BREACHED") and 0<=int(r.get("confidence",-1))<=100 and len(str(r.get("analysis","")))<=600
-        r=gl.vm.run_nondet_unsafe(assess,validate); a.verdict=r["verdict"]; a.confidence=u32(r["confidence"]); a.analysis=r["analysis"]; a.status="RESOLVED"
+            try:
+                own=assess()
+            except Exception:
+                return False
+            return own["verdict"]==x.calldata["verdict"]
+        r=gl.vm.run_nondet_unsafe(assess,validate)
+        a.verdict=r["verdict"]; a.confidence=u32(r["confidence"]); a.analysis=r["analysis"]; a.status="RESOLVED"
         o.status={"FULFILLED":"FULFILLED","REMEDY":"REMEDY","BREACHED":"BREACHED"}[a.verdict]
         party=self.parties[o.responsible_party]; party.reputation=u32(max(0,min(100,int(party.reputation)+(5 if a.verdict=="FULFILLED" else -5 if a.verdict=="REMEDY" else -18))))
         self.attestations[a.id]=a; self.obligations[o.id]=o; self.parties[party.id]=party
