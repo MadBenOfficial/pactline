@@ -19,9 +19,9 @@ async function write(functionName,args=[]){
   transactions.push({functionName,hash,succeeded:ok});if(!ok)throw new Error(`${functionName} failed ${JSON.stringify(receipt)}`);return hash;
 }
 const proposals=[
- ["AGR-0001","CLA-0001","Supplier will publish batch-level recovery certificates, chain-of-custody records, testing laboratory identity, and a signed dispatch manifest before every shipment leaves the facility.","The revision adds a testable publication deadline and named verification sources without weakening the existing provenance duty."],
- ["AGR-0002","CLA-0004","When monthly route emissions vary by more than eight percent from baseline, the responsible operator must publish a named owner, corrective plan, milestones, and independently checkable verification within thirty days.","The existing clause needs explicit ownership, milestones, and a public verification path so corrective action cannot remain merely aspirational."],
- ["AGR-0003","CLA-0005","Supplier must maintain current repair manuals, diagnostic specifications, parts identifiers, and a documented response channel for seven years after the final unit is delivered.","This clarifies which service artifacts remain available and gives buyers a practical route to obtain them during the full support period."]
+ ["AGR-0001","CLA-0001","PAR-0001","Supplier will publish batch-level recovery certificates, chain-of-custody records, testing laboratory identity, and a signed dispatch manifest before every shipment leaves the facility.","The revision adds a testable publication deadline and named verification sources without weakening the existing provenance duty."],
+ ["AGR-0002","CLA-0004","PAR-0002","When monthly route emissions vary by more than eight percent from baseline, the responsible operator must publish a named owner, corrective plan, milestones, and independently checkable verification within thirty days.","The existing clause needs explicit ownership, milestones, and a public verification path so corrective action cannot remain merely aspirational."],
+ ["AGR-0003","CLA-0005","PAR-0001","Supplier must maintain current repair manuals, diagnostic specifications, parts identifiers, and a documented response channel for seven years after the final unit is delivered.","This clarifies which service artifacts remain available and gives buyers a practical route to obtain them during the full support period."]
 ];
 await write("register_party",["Atlas Repair Guild","MAINTAINER","Morocco"]);
 await write("register_party",["Civic Procurement Forum","BUYER","European Union"]);
@@ -32,11 +32,12 @@ await write("open_agreement",[
   "PAR-0005"
 ]);
 for(const p of proposals)await write("propose_clause",p);
-await write("resolve_clause",["PRO-0001","PAR-0001","Public certificate URLs, signed dispatch manifest, batch identity, and named laboratory report must be independently reproducible.",30]);
-await write("resolve_clause",["PRO-0002","PAR-0003","Published emissions register, named corrective owner, dated milestones, and a public verification report.",30]);
-await write("countersign",["AGR-0001"]);await write("countersign",["AGR-0001"]);
-await write("submit_attestation",["OBL-0001","The supplier published the complete batch certificate package before dispatch, including recovery source, chain-of-custody signatures, laboratory identity, and the signed shipment manifest.","https://github.com/MadBenOfficial/pactline"]);
-await write("review_attestation",["ATT-0001"]);
+await write("resolve_clause",["PRO-0001","PAR-0002","PAR-0001","Public certificate URLs, signed dispatch manifest, batch identity, and named laboratory report must be independently reproducible.",30]);
+await write("resolve_clause",["PRO-0002","PAR-0003","PAR-0003","Published emissions register, named corrective owner, dated milestones, and a public verification report.",30]);
+await write("countersign",["AGR-0001","PAR-0001"]);await write("countersign",["AGR-0001","PAR-0002"]);
+await write("submit_attestation",["OBL-0001","The supplier uploaded an initial recovery certificate package for batch RSM-2026-071; this draft is intentionally superseded by the complete custody and laboratory record before counterparty review.","https://madbenofficial.github.io/pactline/evidence/recovered-steel-batch-rsm-2026-071-draft.json"]);
+await write("submit_attestation",["OBL-0001","The supplier published the complete batch certificate package before dispatch, including recovery source, chain-of-custody signatures, laboratory identity, and the signed shipment manifest.","https://madbenofficial.github.io/pactline/evidence/recovered-steel-batch-rsm-2026-071.json"]);
+await write("review_attestation",["ATT-0002","PAR-0002"]);
 const overview=await client.readContract({address,functionName:"get_overview",args:[],jsonSafeReturn:true});
 const manifest={seededAt:new Date().toISOString(),account:account.address,contractAddress:address,overview,transactions};
 writeFileSync(resolve(root,"deployments/seed-studionet.json"),`${JSON.stringify(manifest,null,2)}\n`);console.log(JSON.stringify(manifest,null,2));

@@ -1,0 +1,43 @@
+{
+  "schema": "pactline-evidence-package/v1",
+  "obligation_id": "OBL-0001",
+  "agreement_id": "AGR-0001",
+  "clause_id": "CLA-0001",
+  "clause_version": 2,
+  "batch_id": "RSM-2026-071",
+  "recovery_certificate": {
+    "id": "CERT-RS-4481",
+    "issuer": "Circular Materials Verification Cooperative",
+    "issued_at": "2026-07-28T09:15:00Z",
+    "recovered_content_percent": 94,
+    "source_facility": "Northline Recovery Yard 04"
+  },
+  "laboratory_report": {
+    "id": "IML-26-9084",
+    "laboratory": "Independent Materials Lab",
+    "tested_at": "2026-07-29T14:30:00Z",
+    "grade": "S355JR",
+    "result": "PASS"
+  },
+  "chain_of_custody": [
+    {
+      "actor": "Northline Materials",
+      "event": "batch sealed",
+      "timestamp": "2026-07-30T08:10:00Z",
+      "record_id": "COC-071-A"
+    },
+    {
+      "actor": "Open Harbor Logistics",
+      "event": "custody accepted",
+      "timestamp": "2026-07-30T10:05:00Z",
+      "record_id": "COC-071-B"
+    }
+  ],
+  "dispatch_manifest": {
+    "id": "DSP-2026-0914",
+    "signed_by": "Northline Materials",
+    "signed_at": "2026-07-30T09:42:00Z",
+    "dispatch_at": "2026-07-30T10:00:00Z"
+  },
+  "verification_note": "All identifiers bind to batch RSM-2026-071 and were recorded before dispatch."
+}

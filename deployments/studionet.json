@@ -1,9 +1,9 @@
 {
   "network": "studionet",
   "chainId": 61999,
-  "contractAddress": "0xf6Db65588E6Ce494F97DBae4618fCdf23d94a7b9",
-  "transactionHash": "0xd998fc3ed16c8d185705093e40885b3fd5e4827c82e681b27397f00badccbe8b",
+  "contractAddress": "0x78ed6b6c9978bbfB10Fd1098c04980eF6d18e4b4",
+  "transactionHash": "0x48268cb73b7ad281da95488f53f63ef031e8b7b9bf46695b3c86ce9ab0c9014d",
   "deployer": "0x659718Bc33FB7CD9f7D111F5270EEbca58e18c3D",
   "explorer": "https://explorer-studio.genlayer.com",
-  "deployedAt": "2026-07-29T22:19:11.324Z"
+  "deployedAt": "2026-08-05T18:01:20.034Z"
 }

@@ -1,10 +1,10 @@
 import { createClient } from "genlayer-js";
 import { studionet } from "genlayer-js/chains";
-import { ExecutionResult, TransactionStatus } from "genlayer-js/types";
+import { ExecutionResult } from "genlayer-js/types";
 
 export const contractAddress =
   import.meta.env.VITE_CONTRACT_ADDRESS ||
-  "0xf6Db65588E6Ce494F97DBae4618fCdf23d94a7b9";
+  "0x78ed6b6c9978bbfB10Fd1098c04980eF6d18e4b4";
 export const explorerUrl =
   import.meta.env.VITE_EXPLORER_URL || "https://explorer-studio.genlayer.com";
 export const publicClient = createClient({ chain: studionet });
@@ -34,7 +34,13 @@ const clean = (value) => {
 
 const busy = (error) => {
   const text = stringify(error?.details || error?.message || error);
-  return text.includes("Server busy") || text.includes("-32028") || text.includes("429");
+  return (
+    text.includes("Server busy") ||
+    text.includes("-32028") ||
+    text.includes("429") ||
+    text.includes("fetch failed") ||
+    text.includes("Failed to fetch")
+  );
 };
 
 async function retry(operation, attempts = 10) {
@@ -58,8 +64,11 @@ export async function connectWallet({ silent = false } = {}) {
   });
   const address = accounts?.[0];
   if (!address) return null;
-  const client = createClient({ chain: studionet, account: address });
-  if (!silent) await client.connect("studionet");
+  const client = createClient({
+    chain: studionet,
+    account: address,
+    provider: window.ethereum,
+  });
   return { address, client };
 }
 
@@ -97,15 +106,51 @@ function receiptError(receipt) {
     decode(record?.result),
     ...Object.values(record?.eq_outputs || {}).map(decode),
     record?.genvm_result?.error_description,
+    record?.genvm_result?.raw_error,
     record?.genvm_result?.stderr,
+    record?.genvmResult?.errorDescription,
+    record?.genvmResult?.rawError,
     record?.result?.payload?.readable,
+    receipt?.error?.message,
     receipt?.error,
+    receipt?.resultCode,
   ];
   for (const item of candidates) {
     const message = clean(item);
     if (message && message !== "FINISHED_WITH_ERROR") return message;
   }
   return "The contract rejected this action.";
+}
+
+const terminalStatuses = new Set([
+  "ACCEPTED",
+  "UNDETERMINED",
+  "FINALIZED",
+  "CANCELED",
+  "VALIDATORS_TIMEOUT",
+  "LEADER_TIMEOUT",
+]);
+const terminalStatusNumbers = new Set([5, 6, 7, 8, 12, 13]);
+
+async function waitForDecision(hash, onProgress) {
+  for (let attempt = 0; attempt < 180; attempt += 1) {
+    let transaction;
+    try {
+      transaction = await retry(() => publicClient.getTransaction({ hash }), 6);
+    } catch (error) {
+      if (attempt === 179) throw error;
+      await new Promise((done) => setTimeout(done, 3_000));
+      continue;
+    }
+    const statusName = String(transaction?.statusName || "").toUpperCase();
+    const statusNumber = Number(transaction?.status);
+    onProgress?.(statusName || `STATUS_${statusNumber}`);
+    if (terminalStatuses.has(statusName) || terminalStatusNumbers.has(statusNumber)) {
+      return transaction;
+    }
+    await new Promise((done) => setTimeout(done, 3_000));
+  }
+  throw new Error("Timed out while StudioNet was finalizing the transaction.");
 }
 
 export function formatError(error) {
@@ -130,21 +175,24 @@ export async function writeContract({
 }) {
   if (!client) throw new Error("Connect your wallet first.");
   onStage?.("signature");
-  await client.connect("studionet");
   const hash = await retry(() =>
     client.writeContract({ address: contractAddress, functionName, args }),
   );
   onStage?.("consensus", hash);
-  const receipt = await client.waitForTransactionReceipt({
-    hash,
-    status: TransactionStatus.ACCEPTED,
-    retries: 120,
-    interval: 3_000,
-  });
+  const receipt = await waitForDecision(hash, (status) =>
+    onStage?.("consensus", hash, status),
+  );
   const succeeded =
-    receipt.txExecutionResultName === ExecutionResult.FINISHED_WITH_RETURN ||
-    leader(receipt)?.execution_result === "SUCCESS";
-  if (!succeeded) throw new Error(receiptError(receipt));
-  onStage?.("accepted", hash);
+    receipt?.txExecutionResultName === ExecutionResult.FINISHED_WITH_RETURN ||
+    receipt?.txExecutionResultName === "FINISHED_WITH_RETURN" ||
+    leader(receipt)?.execution_result === "SUCCESS" ||
+    leader(receipt)?.executionResult === "SUCCESS";
+  if (!succeeded) {
+    const error = new Error(receiptError(receipt));
+    error.hash = hash;
+    error.receipt = receipt;
+    throw error;
+  }
+  onStage?.("accepted", hash, receipt?.statusName || "ACCEPTED");
   return { hash, receipt };
 }

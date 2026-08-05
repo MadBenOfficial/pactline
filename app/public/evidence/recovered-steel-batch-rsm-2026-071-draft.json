@@ -1,0 +1,15 @@
+{
+  "schema": "pactline-evidence-package/v1",
+  "obligation_id": "OBL-0001",
+  "agreement_id": "AGR-0001",
+  "clause_id": "CLA-0001",
+  "clause_version": 2,
+  "batch_id": "RSM-2026-071",
+  "recovery_certificate": {
+    "id": "CERT-RS-4481",
+    "issuer": "Circular Materials Verification Cooperative",
+    "issued_at": "2026-07-28T09:15:00Z"
+  },
+  "status": "SUPERSEDED_DRAFT",
+  "verification_note": "This incomplete package was superseded before review by the complete evidence record."
+}
