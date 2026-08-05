@@ -19,7 +19,7 @@ defineProps({ busy:Boolean, error:String }); defineEmits(["connect"]);
           <h1>Terms<br>become<br><em>obligations.</em></h1>
           <blockquote>Negotiate language. Resolve ambiguity. Prove what happened next.</blockquote>
         </div>
-        <div class="master-seal"><ShieldCheck/><span>05 AGREEMENTS<br>08 CLAUSES<br>02 OBLIGATIONS</span></div>
+        <div class="master-seal"><ShieldCheck/><span>06 AGREEMENTS<br>08 CLAUSES<br>02 OBLIGATIONS</span></div>
         <div class="master-redline">THE PARTIES SHALL <del>ENDEAVOUR TO</del> PUBLISH</div>
       </article>
     </section>
@@ -30,6 +30,6 @@ defineProps({ busy:Boolean, error:String }); defineEmits(["connect"]);
         <PenLine/><span>{{busy?"AWAITING SIGNATURE":"COUNTERSIGN"}}</span><ArrowUpRight/>
       </button>
     </aside>
-    <div class="vault-coordinate">ARCHIVE / 05:03:43 / CONTRACT 0x529A…7106</div>
+    <div class="vault-coordinate">ARCHIVE / LIVE / CONTRACT 0x78ed…e4b4</div>
   </main>
 </template>
